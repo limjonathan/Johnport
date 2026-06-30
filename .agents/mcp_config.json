@@ -1,0 +1,25 @@
+{
+  "mcpServers": {
+    "open-design": {
+      "command": "/home/h3lpd3sk/.local/share/fnm/node-versions/v24.16.0/installation/bin/node",
+      "args": [
+        "/home/h3lpd3sk/Projects/mcp_vault/open-design/apps/daemon/dist/cli.js",
+        "mcp"
+      ],
+      "env": {
+        "OD_DATA_DIR": "/home/h3lpd3sk/Projects/mcp_vault/open-design/.od",
+        "OD_SIDECAR_IPC_PATH": "/tmp/open-design/ipc/default/daemon.sock"
+      }
+    },
+    "figma": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "@modelcontextprotocol/server-figma"
+      ],
+      "env": {
+        "FIGMA_ACCESS_TOKEN": ""
+      }
+    }
+  }
+}
