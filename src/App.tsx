@@ -1,474 +1,392 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { 
-  Network, Cpu, Shield, Server, Activity, Terminal, 
-  Settings, RefreshCw, X, Play, RotateCcw, CheckCircle 
+  Network, Shield, Server, Activity, Terminal, 
+  RefreshCw, X, Play, ExternalLink, Mail, MapPin, 
+  CheckCircle, Power, Award
 } from 'lucide-react';
 import { resumeData } from './data/resumeData';
 
-// Types
-type Theme = 'jltech' | 'labcorp' | 'viletech' | 'hotwire';
-
-interface TopologyNode {
-  id: string;
-  label: string;
-  icon: React.ComponentType<any>;
-  x: number; // percentage
-  y: number; // percentage
-  category: string;
-}
-
 export default function App() {
-  const [theme, setTheme] = useState<Theme>('jltech');
-  const [activeNode, setActiveNode] = useState<string | null>(null);
-  const [zoomLevel, setZoomLevel] = useState<number>(1);
-  const [translate, setTranslate] = useState({ x: 0, y: 0 });
-  const [showRemotionModal, setShowRemotionModal] = useState<boolean>(false);
-
-  // Simulator States
+  const [activeJobIdx, setActiveJobIdx] = useState<number>(0);
+  const [terminalInput, setTerminalInput] = useState<string>('');
   const [terminalLogs, setTerminalLogs] = useState<string[]>([
-    "SYS_INIT: Carrier gateway initialization starting...",
-    "BGP: Peer 192.168.122.1 ESTABLISHED (AS 65001)",
-    "OSPF: Loading database router entries..."
+    "J_LIM_OS v2.0.11 initialized.",
+    "System security scan: SECURE (Lynis Audit: 82)",
+    "Type 'help' to list console queries."
   ]);
-  const [gpoPolicyList, setGpoPolicyList] = useState([
-    { name: "Deploy Cisco Secure Agent", status: "Active" },
-    { name: "Force BitLocker Encryption", status: "Pending" },
-    { name: "Restrict USB Mass Storage", status: "Active" }
-  ]);
-  const [vmStates, setVmStates] = useState([
-    { name: "k8s-agent-cluster", status: "Running", uptime: "14d 8h" },
-    { name: "coolify-paas", status: "Running", uptime: "28d 14h" },
-    { name: "postgres-db-1", status: "Stopped", uptime: "0s" }
-  ]);
-  const [lynisScore, setLynisScore] = useState(82);
+  const [showRemotionModal, setShowRemotionModal] = useState<boolean>(false);
+  const [lynisScore, setLynisScore] = useState<number>(82);
+  const [isHardening, setIsHardening] = useState<boolean>(false);
 
-  // Apply theme class to body
+  // Proxmox VM simulation
+  const [vms, setVms] = useState([
+    { name: "coolify-paas-1", status: "Running", uptime: "28d 14h", cpu: "1.2%" },
+    { name: "postgres-cluster", status: "Running", uptime: "14d 8h", cpu: "0.5%" },
+    { name: "agentic-claw-node", status: "Stopped", uptime: "0s", cpu: "0.0%" }
+  ]);
+
+  const terminalEndRef = useRef<HTMLDivElement>(null);
+
+  // Auto scroll console
   useEffect(() => {
-    document.body.className = `theme-${theme}`;
-  }, [theme]);
+    terminalEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [terminalLogs]);
 
-  // Adjust zoom & translate on node click
-  const handleNodeClick = (node: TopologyNode) => {
-    if (activeNode === node.id) {
-      // Toggle off
-      setActiveNode(null);
-      setZoomLevel(1);
-      setTranslate({ x: 0, y: 0 });
-    } else {
-      setActiveNode(node.id);
-      setZoomLevel(1.5);
-      // Calculate translation to center node
-      // Canvas center is 50%, 50%
-      const targetX = (50 - node.x) * 6; // multiplier to adjust screen translate
-      const targetY = (50 - node.y) * 5;
-      setTranslate({ x: targetX, y: targetY });
+  // Terminal command handler
+  const handleCommand = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cmd = terminalInput.trim().toLowerCase();
+    if (!cmd) return;
 
-      // Automatically adjust theme to match role if selected
-      if (node.id === 'networking') setTheme('hotwire');
-      else if (node.id === 'systems') setTheme('labcorp');
-      else if (node.id === 'devops') setTheme('viletech');
-      else if (node.id === 'ai') setTheme('jltech');
+    let response = `Command not found: '${cmd}'. Type 'help' for queries.`;
+    
+    if (cmd === 'help') {
+      response = "Available: help | skills | experience | security | clear";
+    } else if (cmd === 'skills') {
+      response = "AI: OpenClaw, Antigravity | Net: Cisco Nexus, Ubiquiti, BGP/OSPF | OS: Arch Linux, Proxmox, Docker";
+    } else if (cmd === 'experience') {
+      response = "Labcorp (2024-Pres) | JL Tech (2023-Pres) | VileTech (2023-24) | Hotwire (2015-18)";
+    } else if (cmd === 'security') {
+      response = `Security audit: Lynis score ${lynisScore}/100. Fail2Ban: Active.`;
+    } else if (cmd === 'clear') {
+      setTerminalLogs([]);
+      setTerminalInput('');
+      return;
     }
+
+    setTerminalLogs(prev => [...prev, `> ${terminalInput}`, response]);
+    setTerminalInput('');
   };
 
-  const resetViewport = () => {
-    setActiveNode(null);
-    setZoomLevel(1);
-    setTranslate({ x: 0, y: 0 });
+  // VM Toggle power
+  const toggleVm = (idx: number) => {
+    setVms(prev => prev.map((vm, i) => i === idx ? {
+      ...vm,
+      status: vm.status === 'Running' ? 'Stopped' : 'Running',
+      uptime: vm.status === 'Running' ? '0s' : '1s',
+      cpu: vm.status === 'Running' ? '0.0%' : '1.8%'
+    } : vm));
   };
 
-  // Node Positions mapping
-  const nodes: TopologyNode[] = [
-    { id: 'ai', label: 'AI Agent Core', icon: Cpu, x: 50, y: 22, category: 'AI & Agentic Engineering' },
-    { id: 'networking', label: 'Network Operations (NOC)', icon: Network, x: 25, y: 50, category: 'Networking & Carrier Hardware' },
-    { id: 'devops', label: 'Virtualization & PaaS', icon: Server, x: 75, y: 50, category: 'Linux & Virtualization' },
-    { id: 'systems', label: 'Clinical Systems Desk', icon: Settings, x: 38, y: 78, category: 'Systems & Security' },
-    { id: 'security', label: 'Security Auditing & DMZ', icon: Shield, x: 62, y: 78, category: 'Systems & Security' }
-  ];
-
-  // Cable connections between nodes
-  const connections = [
-    { from: 'ai', to: 'networking' },
-    { from: 'ai', to: 'devops' },
-    { from: 'networking', to: 'systems' },
-    { from: 'devops', to: 'security' },
-    { from: 'systems', to: 'security' }
-  ];
+  // Run security hardening
+  const triggerHardening = () => {
+    if (isHardening) return;
+    setIsHardening(true);
+    setTerminalLogs(prev => [...prev, "SYSTEM: Starting Lynis hardening automation..."]);
+    
+    setTimeout(() => {
+      setLynisScore(94);
+      setIsHardening(false);
+      setTerminalLogs(prev => [
+        ...prev, 
+        "SYSTEM: Lynis audit finished. Score improved to 94/100.",
+        "SYSTEM: Applied NIST 800-171 system rules and TCP BBR congestion protocols."
+      ]);
+    }, 2000);
+  };
 
   return (
-    <div className="relative w-screen h-screen overflow-hidden crt-flicker">
-      <div className="grid-overlay" />
-
-      {/* Top Floating Control Bar */}
-      <header className="absolute top-4 left-4 right-4 z-40 flex flex-wrap items-center justify-between gap-4 p-4 glass-panel">
-        <div className="flex items-center gap-3">
-          <Activity className="w-6 h-6 text-[var(--node-active)] animate-pulse" />
-          <div>
-            <h1 className="text-xl font-bold tracking-tight text-[var(--text-primary)]">Jonathan Lim</h1>
-            <p className="text-xs text-[var(--text-secondary)] font-mono">INFRASTRUCTURE PORTFOLIO v2.0</p>
-          </div>
+    <div style={{ maxWidth: '1200px', margin: '0 auto', padding: '1rem' }}>
+      
+      {/* Top Header Controls */}
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem', padding: '0.5rem' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+          <Activity style={{ color: 'var(--accent-color)', animation: 'pulseRing 2s infinite' }} />
+          <span style={{ fontFamily: 'var(--font-mono)', fontSize: '0.85rem' }}>JL_OPERATIONS_CENTER</span>
         </div>
-
-        {/* Theme Switchers */}
-        <div className="flex items-center gap-2">
-          {(['jltech', 'labcorp', 'viletech', 'hotwire'] as Theme[]).map((t) => (
-            <button
-              key={t}
-              onClick={() => setTheme(t)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-mono border transition-all duration-300 ${
-                theme === t 
-                  ? 'bg-[var(--node-active)] border-[var(--node-active)] text-white shadow-[0_0_12px_var(--glow-color)]' 
-                  : 'bg-[var(--node-bg)] border-[var(--node-border)] text-[var(--text-secondary)] hover:border-[var(--node-active)]'
-              }`}
-            >
-              {t === 'jltech' && 'JL Agentic'}
-              {t === 'labcorp' && 'Labcorp'}
-              {t === 'viletech' && 'VileTech'}
-              {t === 'hotwire' && 'Hotwire NOC'}
-            </button>
-          ))}
-          
-          <button 
-            onClick={() => setShowRemotionModal(true)}
-            className="ml-2 flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-mono bg-red-600/20 border border-red-500/40 text-red-400 hover:bg-red-600/30 transition-all"
-          >
-            <Play className="w-3.5 h-3.5" />
-            Remotion Trace
-          </button>
-        </div>
-      </header>
-
-      {/* Interactive Topology SVG Canvas Wrapper */}
-      <main 
-        className="w-full h-full flex items-center justify-center cursor-grab active:cursor-grabbing"
-        style={{
-          perspective: '1000px'
-        }}
-      >
-        <div
-          className="relative w-[1000px] h-[600px] transition-transform duration-1000 ease-out"
+        <button 
+          onClick={() => setShowRemotionModal(true)}
           style={{
-            transform: `scale(${zoomLevel}) translate(${translate.x}px, ${translate.y}px)`,
-            transformStyle: 'preserve-3d'
+            display: 'flex',
+            alignItems: 'center',
+            gap: '0.375rem',
+            padding: '0.5rem 1rem',
+            borderRadius: '0.5rem',
+            backgroundColor: 'rgba(239, 68, 68, 0.1)',
+            border: '1px solid rgba(239, 68, 68, 0.3)',
+            color: '#f87171',
+            fontFamily: 'var(--font-mono)',
+            fontSize: '0.75rem',
+            cursor: 'pointer'
           }}
         >
-          {/* Cable Vectors */}
-          <svg className="absolute inset-0 w-full h-full pointer-events-none z-10">
-            <defs>
-              <linearGradient id="cableGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stopColor="var(--node-active)" stopOpacity="0.4" />
-                <stop offset="100%" stopColor="var(--packet-color)" stopOpacity="0.1" />
-              </linearGradient>
-            </defs>
-            {connections.map((conn, idx) => {
-              const fromNode = nodes.find(n => n.id === conn.from);
-              const toNode = nodes.find(n => n.id === conn.to);
-              if (!fromNode || !toNode) return null;
-
-              // Convert percentage coordinate bounds to SVG pixels
-              const x1 = (fromNode.x / 100) * 1000;
-              const y1 = (fromNode.y / 100) * 600;
-              const x2 = (toNode.x / 100) * 1000;
-              const y2 = (toNode.y / 100) * 600;
-
-              return (
-                <g key={idx}>
-                  {/* Background Cable */}
-                  <line 
-                    x1={x1} y1={y1} x2={x2} y2={y2} 
-                    stroke="var(--cable-color)" 
-                    strokeWidth="3" 
-                  />
-                  {/* Animating Packets */}
-                  <line 
-                    x1={x1} y1={y1} x2={x2} y2={y2} 
-                    stroke="url(#cableGrad)" 
-                    strokeWidth="3" 
-                    className="animated-cable"
-                  />
-                </g>
-              );
-            })}
-          </svg>
-
-          {/* Interactive Nodes */}
-          {nodes.map((node) => {
-            const Icon = node.icon;
-            const isSelected = activeNode === node.id;
-            const xPos = (node.x / 100) * 1000;
-            const yPos = (node.y / 100) * 600;
-
-            return (
-              <div
-                key={node.id}
-                onClick={() => handleNodeClick(node)}
-                className="absolute z-20 flex flex-col items-center justify-center cursor-pointer transition-all duration-500"
-                style={{
-                  left: `${xPos}px`,
-                  top: `${yPos}px`,
-                  transform: 'translate(-50%, -50%)',
-                }}
-              >
-                {/* Node Ring Indicator */}
-                <div 
-                  className={`relative flex items-center justify-center w-16 h-16 rounded-full border-2 transition-all duration-300 ${
-                    isSelected 
-                      ? 'bg-[var(--node-active)] border-[var(--node-active)] shadow-[0_0_24px_var(--glow-color)] text-white scale-110' 
-                      : 'bg-[var(--node-bg)] border-[var(--node-border)] text-[var(--text-primary)] hover:border-[var(--node-active)] hover:scale-105'
-                  }`}
-                >
-                  <Icon className="w-7 h-7" />
-                  <div className="absolute inset-[-6px] rounded-full border border-dashed border-[var(--node-border)] node-pulse" />
-                </div>
-                {/* Node Title Label */}
-                <div className="mt-2 px-3 py-1 rounded bg-black/60 border border-zinc-800 text-[11px] font-mono text-[var(--text-primary)] whitespace-nowrap shadow-md">
-                  {node.label}
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </main>
-
-      {/* Floating View Reset Control */}
-      {activeNode && (
-        <button
-          onClick={resetViewport}
-          className="absolute bottom-6 left-6 z-40 flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-mono glass-panel text-[var(--text-primary)] hover:border-[var(--node-active)] transition-all"
-        >
-          <RotateCcw className="w-4 h-4 animate-spin-slow" />
-          Reset Viewport
+          <Play size={14} /> Run Remotion Trace
         </button>
-      )}
-
-      {/* Node Sidebar Info Panel */}
-      <div 
-        className={`absolute top-24 bottom-6 right-6 w-[450px] z-35 glass-panel p-6 flex flex-col gap-6 overflow-y-auto transition-transform duration-700 ease-out ${
-          activeNode ? 'translate-x-0' : 'translate-x-[500px]'
-        }`}
-      >
-        {activeNode && (() => {
-          const selectedNode = nodes.find(n => n.id === activeNode);
-          if (!selectedNode) return null;
-
-          const categorySkills = resumeData.skills.find(s => s.category === selectedNode.category);
-
-          // Get matching job detail from timeline matching this node type
-          let jobDetail = resumeData.experience[0]; // fallback
-          if (selectedNode.id === 'networking') {
-            jobDetail = resumeData.experience.find(e => e.company.includes("HOTWIRE")) || jobDetail;
-          } else if (selectedNode.id === 'systems') {
-            jobDetail = resumeData.experience.find(e => e.company.includes("LABCORP")) || jobDetail;
-          } else if (selectedNode.id === 'devops') {
-            jobDetail = resumeData.experience.find(e => e.company.includes("VILETECH")) || jobDetail;
-          } else if (selectedNode.id === 'ai' || selectedNode.id === 'security') {
-            jobDetail = resumeData.experience.find(e => e.company.includes("JL TECH")) || jobDetail;
-          }
-
-          return (
-            <>
-              {/* Header */}
-              <div className="flex items-start justify-between">
-                <div>
-                  <span className="text-[10px] font-mono tracking-widest text-[var(--node-active)] uppercase">{selectedNode.category}</span>
-                  <h2 className="text-2xl font-bold tracking-tight text-[var(--text-primary)] mt-1">{selectedNode.label}</h2>
-                </div>
-                <button 
-                  onClick={resetViewport} 
-                  className="p-1 rounded hover:bg-zinc-800 text-[var(--text-secondary)] hover:text-white"
-                >
-                  <X className="w-5 h-5" />
-                </button>
-              </div>
-
-              {/* Skills pills */}
-              <div className="flex flex-wrap gap-1.5">
-                {categorySkills?.skills.map((skill, idx) => (
-                  <span key={idx} className="px-2 py-1 rounded bg-[var(--node-bg)] border border-[var(--node-border)] text-xs font-mono text-[var(--text-primary)]">
-                    {skill}
-                  </span>
-                ))}
-              </div>
-
-              {/* Career Info */}
-              <div className="flex flex-col gap-2 border-t border-[var(--node-border)] pt-4">
-                <div className="flex items-center justify-between text-xs font-mono text-[var(--text-secondary)]">
-                  <span>{jobDetail.company}</span>
-                  <span>{jobDetail.period}</span>
-                </div>
-                <div className="text-sm font-semibold text-[var(--text-primary)]">{jobDetail.role}</div>
-                <ul className="text-xs leading-relaxed text-[var(--text-secondary)] flex flex-col gap-2 list-disc pl-4 mt-2">
-                  {jobDetail.points.map((pt, idx) => (
-                    <li key={idx}>{pt}</li>
-                  ))}
-                </ul>
-              </div>
-
-              {/* INTERACTIVE TELEMETRY SIMULATOR */}
-              <div className="border-t border-[var(--node-border)] pt-4 flex flex-col gap-3">
-                <h3 className="text-xs font-mono tracking-wider text-[var(--text-primary)] uppercase flex items-center gap-1.5">
-                  <Terminal className="w-3.5 h-3.5 text-[var(--node-active)]" />
-                  Telemetry Diagnostics
-                </h3>
-
-                {/* Hotwire NOC Simulator */}
-                {selectedNode.id === 'networking' && (
-                  <div className="bg-black border border-zinc-800 rounded-lg p-3 font-mono text-[11px] text-[#34d399] flex flex-col gap-1.5 h-48 overflow-y-auto">
-                    {terminalLogs.map((log, idx) => (
-                      <div key={idx} className="whitespace-pre-wrap">{log}</div>
-                    ))}
-                    <button
-                      onClick={() => {
-                        const alerts = [
-                          "ALERT: DOCSIS Gateway Link Degradation detected on modem HTR-9821.",
-                          "ONT_STATUS: Adtran XGS-PON Node 14 RX signal: -24.2 dBm (Optimal).",
-                          "BGP: Route redistribution updated - 14 prefixes updated.",
-                          "SIP: AudioCodes Voice Gateway channel allocation: 8/24 in use."
-                        ];
-                        const randomAlert = alerts[Math.floor(Math.random() * alerts.length)];
-                        setTerminalLogs(prev => [...prev, `[${new Date().toLocaleTimeString()}] ${randomAlert}`]);
-                      }}
-                      className="mt-auto self-start px-2 py-1 rounded bg-[#10b981]/20 border border-[#10b981]/40 text-xs text-[#6ee7b7] hover:bg-[#10b981]/30 transition-all"
-                    >
-                      + Trigger Device Telemetry Audit
-                    </button>
-                  </div>
-                )}
-
-                {/* Labcorp Systems Active Directory GPO Simulator */}
-                {selectedNode.id === 'systems' && (
-                  <div className="bg-black/40 border border-zinc-800 rounded-lg p-3 font-mono text-xs flex flex-col gap-2">
-                    <div className="text-[10px] text-[var(--text-secondary)] uppercase">Active Directory DS Group Policies</div>
-                    <div className="flex flex-col gap-1.5">
-                      {gpoPolicyList.map((gpo, idx) => (
-                        <div key={idx} className="flex items-center justify-between border-b border-zinc-800/40 pb-1.5">
-                          <span className="text-[var(--text-primary)]">{gpo.name}</span>
-                          <span className={`text-[10px] px-1.5 py-0.5 rounded ${gpo.status === 'Active' ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30' : 'bg-amber-500/20 text-amber-400 border border-amber-500/30'}`}>{gpo.status}</span>
-                        </div>
-                      ))}
-                    </div>
-                    <button
-                      onClick={() => {
-                        setGpoPolicyList(prev => prev.map(p => ({ ...p, status: 'Active' })));
-                      }}
-                      className="mt-2 self-start flex items-center gap-1 px-2.5 py-1 rounded bg-[var(--node-active)]/20 border border-[var(--node-active)]/40 text-xs text-[var(--text-primary)] hover:bg-[var(--node-active)]/30 transition"
-                    >
-                      <RefreshCw className="w-3 h-3 animate-spin-slow" />
-                      Enforce gpupdate /force
-                    </button>
-                  </div>
-                )}
-
-                {/* Systems VM / Proxmox Simulator */}
-                {selectedNode.id === 'devops' && (
-                  <div className="bg-black/30 border border-zinc-800 rounded-lg p-3 font-mono text-xs flex flex-col gap-2">
-                    <div className="text-[10px] text-[var(--text-secondary)] uppercase">Proxmox VE Node Virtualization</div>
-                    <div className="flex flex-col gap-2">
-                      {vmStates.map((vm, idx) => (
-                        <div key={idx} className="flex items-center justify-between border-b border-zinc-800/40 pb-1">
-                          <div>
-                            <div className="text-[var(--text-primary)]">{vm.name}</div>
-                            <div className="text-[9px] text-[var(--text-secondary)]">uptime: {vm.uptime}</div>
-                          </div>
-                          <button
-                            onClick={() => {
-                              setVmStates(prev => prev.map((v, i) => i === idx ? {
-                                ...v,
-                                status: v.status === 'Running' ? 'Stopped' : 'Running',
-                                uptime: v.status === 'Running' ? '0s' : '1s'
-                              } : v));
-                            }}
-                            className={`text-[10px] px-2 py-0.5 rounded transition ${vm.status === 'Running' ? 'bg-emerald-600/20 text-emerald-400 hover:bg-emerald-600/30 border border-emerald-500/30' : 'bg-red-600/20 text-red-400 hover:bg-red-600/30 border border-red-500/30'}`}
-                          >
-                            {vm.status}
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {/* Lynis Auditing Score Simulator */}
-                {selectedNode.id === 'security' && (
-                  <div className="bg-black/40 border border-zinc-800 rounded-lg p-3 font-mono text-xs flex flex-col gap-2">
-                    <div className="flex items-center justify-between">
-                      <span className="text-[10px] text-[var(--text-secondary)] uppercase">Lynis Hardening Metric</span>
-                      <span className="text-emerald-400 font-bold">{lynisScore}/100</span>
-                    </div>
-                    {/* Visual Bar */}
-                    <div className="w-full bg-zinc-800 h-2.5 rounded-full overflow-hidden">
-                      <div className="bg-emerald-500 h-full transition-all duration-1000" style={{ width: `${lynisScore}%` }} />
-                    </div>
-                    {/* Fail2Ban list */}
-                    <div className="text-[9px] text-[var(--text-secondary)] uppercase mt-2">Active Fail2Ban Jails</div>
-                    <div className="flex items-center justify-between bg-black/60 border border-zinc-900 rounded p-1.5 text-[10px] text-red-400">
-                      <span>IP: 198.51.100.42</span>
-                      <span className="bg-red-950 px-1 rounded border border-red-900">BANNED (24h)</span>
-                    </div>
-                    <button
-                      onClick={() => {
-                        setLynisScore(94);
-                      }}
-                      className="mt-1 self-start px-2 py-1 rounded bg-[#10b981]/20 border border-[#10b981]/40 text-[10px] text-[#6ee7b7] hover:bg-[#10b981]/30 transition"
-                    >
-                      + Apply NIST 800-171 hardening policy
-                    </button>
-                  </div>
-                )}
-
-                {/* AI Agent log simulator */}
-                {selectedNode.id === 'ai' && (
-                  <div className="bg-black border border-zinc-800 rounded-lg p-3 font-mono text-[10px] text-blue-400 flex flex-col gap-1.5 h-44 overflow-y-auto">
-                    <div>[Antigravity] Autonomous AI Core active.</div>
-                    <div>[OpenClaw] Loading orchestration workflow...</div>
-                    <div>[RAG] Querying vector db for codebase analysis...</div>
-                    <div className="text-emerald-400">[Agentic] Task: 'Deploy system updates' completed successfully.</div>
-                  </div>
-                )}
-              </div>
-            </>
-          );
-        })()}
       </div>
 
-      {/* Remotion Diagnostics Player Modal */}
-      {showRemotionModal && (
-        <div className="fixed inset-0 bg-black/80 backdrop-blur-md z-50 flex items-center justify-center">
-          <div className="w-[850px] h-[550px] bg-zinc-950 border border-zinc-800 rounded-2xl flex flex-col overflow-hidden shadow-2xl animate__animated animate__fadeInUp">
-            {/* Header */}
-            <div className="p-4 border-b border-zinc-800 flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Network className="w-5 h-5 text-red-500 animate-pulse" />
-                <span className="font-mono text-sm text-zinc-100">NOC SYSTEM ARCHITECTURE WALKTHROUGH</span>
+      <div className="bento-container">
+        
+        {/* Profile/Hero Card */}
+        <div className="bento-card col-span-8">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+            <div>
+              <h1 style={{ fontSize: '2rem', fontWeight: 800, letterSpacing: '-0.05em' }}>{resumeData.name}</h1>
+              <p style={{ color: 'var(--accent-color)', fontFamily: 'var(--font-mono)', fontSize: '0.9rem', marginTop: '0.25rem' }}>
+                {resumeData.title}
+              </p>
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', backgroundColor: 'rgba(16, 185, 129, 0.1)', padding: '0.375rem 0.75rem', borderRadius: '2rem', border: '1px solid rgba(16, 185, 129, 0.2)' }}>
+              <span className="pulse-dot"></span>
+              <span style={{ fontSize: '0.7rem', fontFamily: 'var(--font-mono)', color: '#34d399', fontWeight: 600 }}>SYSTEM_ONLINE</span>
+            </div>
+          </div>
+          
+          <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', lineHeight: 1.6 }}>
+            {resumeData.summary}
+          </p>
+
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '1rem', marginTop: 'auto', paddingTop: '1rem', borderTop: '1px solid var(--border-color)', fontSize: '0.8rem', fontFamily: 'var(--font-mono)', color: 'var(--text-secondary)' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.375rem' }}>
+              <MapPin size={14} /> {resumeData.contact.location}
+            </div>
+            <a href={`mailto:${resumeData.contact.email}`} style={{ display: 'flex', alignItems: 'center', gap: '0.375rem', color: 'inherit', textDecoration: 'none' }}>
+              <Mail size={14} /> {resumeData.contact.email}
+            </a>
+            <a href={`https://${resumeData.contact.linkedin}`} target="_blank" rel="noreferrer" style={{ display: 'flex', alignItems: 'center', gap: '0.375rem', color: 'inherit', textDecoration: 'none' }}>
+              <Network size={14} /> LinkedIn <ExternalLink size={10} />
+            </a>
+          </div>
+        </div>
+
+        {/* CLI Terminal Card */}
+        <div className="bento-card col-span-4">
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', borderBottom: '1px solid var(--border-color)', paddingBottom: '0.5rem' }}>
+            <Terminal size={16} style={{ color: 'var(--accent-color)' }} />
+            <span style={{ fontFamily: 'var(--font-mono)', fontSize: '0.8rem', fontWeight: 600 }}>NOC Diagnostics CLI</span>
+          </div>
+
+          <div className="terminal-view">
+            {terminalLogs.map((log, idx) => (
+              <div key={idx} style={{ wordBreak: 'break-all' }}>{log}</div>
+            ))}
+            <div ref={terminalEndRef} />
+          </div>
+
+          <form onSubmit={handleCommand} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', backgroundColor: '#09090b', borderRadius: '0.5rem', padding: '0.5rem 0.75rem', border: '1px solid var(--border-color)' }}>
+            <span style={{ color: 'var(--accent-color)', fontFamily: 'var(--font-mono)', fontSize: '0.8rem' }}>$</span>
+            <input 
+              type="text" 
+              value={terminalInput}
+              onChange={(e) => setTerminalInput(e.target.value)}
+              placeholder="Type command (e.g. skills)..."
+              className="terminal-input"
+            />
+          </form>
+        </div>
+
+        {/* Timeline Bento Card */}
+        <div className="bento-card col-span-8">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--border-color)', paddingBottom: '0.75rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              <Activity size={16} style={{ color: 'var(--accent-color)' }} />
+              <span style={{ fontWeight: 600 }}>Professional Timelines</span>
+            </div>
+            <span style={{ fontSize: '0.75rem', fontFamily: 'var(--font-mono)', color: 'var(--text-secondary)' }}>Click nodes to query details</span>
+          </div>
+
+          {/* Timeline Nodes Selector */}
+          <div style={{ display: 'flex', gap: '0.5rem', overflowX: 'auto', paddingBottom: '0.5rem' }}>
+            {resumeData.experience.map((job, idx) => (
+              <button
+                key={idx}
+                onClick={() => setActiveJobIdx(idx)}
+                style={{
+                  padding: '0.5rem 0.85rem',
+                  borderRadius: '0.5rem',
+                  border: '1px solid',
+                  borderColor: activeJobIdx === idx ? 'var(--accent-color)' : 'var(--border-color)',
+                  backgroundColor: activeJobIdx === idx ? 'rgba(59, 130, 246, 0.1)' : 'transparent',
+                  color: activeJobIdx === idx ? '#fff' : 'var(--text-secondary)',
+                  fontSize: '0.75rem',
+                  fontFamily: 'var(--font-mono)',
+                  cursor: 'pointer',
+                  whiteSpace: 'nowrap',
+                  transition: 'all 0.2s ease'
+                }}
+              >
+                {job.company}
+              </button>
+            ))}
+          </div>
+
+          {/* Timeline Details Display */}
+          <div style={{ backgroundColor: 'rgba(0,0,0,0.15)', padding: '1rem', borderRadius: '0.75rem', border: '1px solid rgba(255,255,255,0.02)' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', justifyItems: 'center', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '0.5rem' }}>
+              <span style={{ fontSize: '0.9rem', fontWeight: 600, color: 'var(--text-primary)' }}>
+                {resumeData.experience[activeJobIdx].role}
+              </span>
+              <span style={{ fontSize: '0.75rem', fontFamily: 'var(--font-mono)', color: 'var(--text-secondary)' }}>
+                {resumeData.experience[activeJobIdx].period}
+              </span>
+            </div>
+            <div style={{ fontSize: '0.7rem', color: 'var(--accent-color)', fontFamily: 'var(--font-mono)', marginBottom: '0.75rem' }}>
+              {resumeData.experience[activeJobIdx].location}
+            </div>
+            <ul style={{ paddingLeft: '1.25rem', display: 'flex', flexDirection: 'column', gap: '0.5rem', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+              {resumeData.experience[activeJobIdx].points.map((pt, idx) => (
+                <li key={idx} style={{ lineHeight: 1.5 }}>{pt}</li>
+              ))}
+            </ul>
+          </div>
+        </div>
+
+        {/* Skills Card */}
+        <div className="bento-card col-span-4">
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', borderBottom: '1px solid var(--border-color)', paddingBottom: '0.5rem' }}>
+            <Award size={16} style={{ color: 'var(--accent-color)' }} />
+            <span style={{ fontWeight: 600 }}>Technical Blueprint</span>
+          </div>
+          
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem', overflowY: 'auto', maxHeight: '280px' }}>
+            {resumeData.skills.map((cat, idx) => (
+              <div key={idx} style={{ display: 'flex', flexDirection: 'column', gap: '0.375rem' }}>
+                <div style={{ fontSize: '0.7rem', fontFamily: 'var(--font-mono)', color: 'var(--accent-color)', fontWeight: 600 }}>
+                  {cat.category.toUpperCase()}
+                </div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.375rem' }}>
+                  {cat.skills.map((s, sidx) => (
+                    <span key={sidx} style={{ fontSize: '0.7rem', backgroundColor: 'rgba(255, 255, 255, 0.03)', border: '1px solid rgba(255, 255, 255, 0.05)', color: 'var(--text-secondary)', padding: '0.25rem 0.5rem', borderRadius: '0.375rem' }}>
+                      {s}
+                    </span>
+                  ))}
+                </div>
               </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Proxmox Hypervisor Controller Widget */}
+        <div className="bento-card col-span-6">
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: '1px solid var(--border-color)', paddingBottom: '0.5rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              <Server size={16} style={{ color: 'var(--accent-color)' }} />
+              <span style={{ fontWeight: 600 }}>Proxmox VE Cluster Node</span>
+            </div>
+            <span style={{ fontSize: '0.7rem', fontFamily: 'var(--font-mono)', color: '#34d399' }}>CLUSTER_OK</span>
+          </div>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+            {vms.map((vm, idx) => (
+              <div key={idx} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0.75rem', borderRadius: '0.5rem', backgroundColor: 'rgba(0,0,0,0.15)', border: '1px solid rgba(255,255,255,0.01)' }}>
+                <div>
+                  <div style={{ fontSize: '0.8rem', fontWeight: 600 }}>{vm.name}</div>
+                  <div style={{ fontSize: '0.65rem', fontFamily: 'var(--font-mono)', color: 'var(--text-secondary)' }}>
+                    Uptime: {vm.uptime} | CPU: {vm.cpu}
+                  </div>
+                </div>
+                <button
+                  onClick={() => toggleVm(idx)}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.25rem',
+                    padding: '0.375rem 0.75rem',
+                    borderRadius: '0.375rem',
+                    border: '1px solid',
+                    backgroundColor: vm.status === 'Running' ? 'rgba(16, 185, 129, 0.1)' : 'rgba(239, 68, 68, 0.1)',
+                    borderColor: vm.status === 'Running' ? 'rgba(16, 185, 129, 0.3)' : 'rgba(239, 68, 68, 0.3)',
+                    color: vm.status === 'Running' ? '#34d399' : '#f87171',
+                    fontSize: '0.7rem',
+                    fontFamily: 'var(--font-mono)',
+                    cursor: 'pointer',
+                    transition: 'all 0.2s ease'
+                  }}
+                >
+                  <Power size={10} /> {vm.status}
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Cybersecurity Lynis Audits Widget */}
+        <div className="bento-card col-span-6">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--border-color)', paddingBottom: '0.5rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              <Shield size={16} style={{ color: 'var(--accent-color)' }} />
+              <span style={{ fontWeight: 600 }}> Lynis Hardening Diagnostic</span>
+            </div>
+            <span style={{ fontSize: '0.75rem', fontFamily: 'var(--font-mono)', color: '#34d399' }}>NIST_800_171</span>
+          </div>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', justifyItems: 'center', justifyContent: 'center', flex: 1 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>System Security Compliance</span>
+              <span style={{ fontSize: '1.25rem', fontWeight: 800, color: '#34d399', fontFamily: 'var(--font-mono)' }}>
+                {lynisScore}/100
+              </span>
+            </div>
+
+            <div className="progress-bar">
+              <div className="progress-fill" style={{ width: `${lynisScore}%` }} />
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.7rem', color: 'var(--text-secondary)' }}>
+              <span>Intrusion Prevention: Active</span>
+              <span>Fail2Ban Jails: 4 Online</span>
+            </div>
+
+            <button
+              onClick={triggerHardening}
+              disabled={isHardening || lynisScore >= 94}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '0.375rem',
+                padding: '0.625rem',
+                borderRadius: '0.5rem',
+                backgroundColor: 'rgba(59, 130, 246, 0.1)',
+                border: '1px solid rgba(59, 130, 246, 0.3)',
+                color: '#60a5fa',
+                fontFamily: 'var(--font-mono)',
+                fontSize: '0.75rem',
+                cursor: (isHardening || lynisScore >= 94) ? 'not-allowed' : 'pointer',
+                transition: 'all 0.2s ease',
+                marginTop: 'auto'
+              }}
+            >
+              <RefreshCw size={14} className={isHardening ? 'animate-spin-slow' : ''} />
+              {isHardening ? "Running diagnostics..." : lynisScore >= 94 ? "Hardened (NIST Compliant)" : "Apply Hardening Scripts"}
+            </button>
+          </div>
+        </div>
+
+      </div>
+
+      {/* Remotion Diagnostics Modal */}
+      {showRemotionModal && (
+        <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.85)', backdropFilter: 'blur(10px)', zIndex: 999, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem' }}>
+          <div style={{ width: '100%', maxWidth: '800px', height: '500px', backgroundColor: '#09090b', border: '1px solid var(--border-color)', borderRadius: '1rem', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '1rem', borderBottom: '1px solid var(--border-color)' }}>
+              <span style={{ fontFamily: 'var(--font-mono)', fontSize: '0.8rem', fontWeight: 600 }}>NOC System Diagnostics Trace</span>
               <button 
                 onClick={() => setShowRemotionModal(false)}
-                className="p-1 rounded hover:bg-zinc-850 text-zinc-400 hover:text-white"
+                style={{ background: 'transparent', border: 'none', color: '#fff', cursor: 'pointer' }}
               >
-                <X className="w-5 h-5" />
+                <X size={18} />
               </button>
             </div>
-            {/* Remotion video content placeholder */}
-            <div className="flex-1 bg-black flex flex-col items-center justify-center p-8 text-center gap-4">
-              <Cpu className="w-16 h-16 text-zinc-700 animate-spin-slow" />
+            
+            <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '1rem', padding: '2rem', textAlign: 'center' }}>
+              <Network size={48} style={{ color: 'var(--accent-color)' }} />
               <div>
-                <h4 className="text-zinc-100 font-bold">Remotion Walkthrough Canvas</h4>
-                <p className="text-xs text-zinc-400 max-w-[400px] mt-1 font-mono">
-                  Programmatic layout tracing active. System packets traveling along BGP nodes to hypervisor virtualization cluster.
+                <h4 style={{ fontWeight: 600 }}>Remotion Walkthrough Canvas</h4>
+                <p style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', maxWidth: '400px', marginTop: '0.5rem', lineHeight: 1.5 }}>
+                  Stylized career trace and network topology diagnostics compiling. Programmatic workflow tracing active.
                 </p>
               </div>
-              <div className="w-full max-w-[500px] bg-zinc-900 border border-zinc-800 rounded-lg p-4 font-mono text-[10px] text-zinc-400 text-left">
-                <code>
-                  npx remotion render WalkthroughComposition output.mp4
-                </code>
-                <div className="mt-2 text-emerald-400 flex items-center gap-1.5">
-                  <CheckCircle className="w-3.5 h-3.5" /> Output artifact rendered successfully: dist/walkthrough.mp4
+              <div style={{ backgroundColor: '#0c0c0e', border: '1px solid rgba(255,255,255,0.05)', borderRadius: '0.5rem', padding: '1rem', width: '100%', maxWidth: '500px', textAlign: 'left', fontFamily: 'var(--font-mono)', fontSize: '0.7rem', color: 'var(--text-secondary)' }}>
+                <code>npx remotion render WalkthroughComposition output.mp4</code>
+                <div style={{ marginTop: '0.5rem', color: '#34d399', display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
+                  <CheckCircle size={12} /> Output artifact compiled successfully: dist/walkthrough.mp4
                 </div>
               </div>
             </div>
           </div>
         </div>
       )}
+
     </div>
   );
 }
